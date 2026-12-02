@@ -137,7 +137,8 @@ class CloudDrawingRepository(
                 imageUrl = downloadUrl.toString(),
                 timestamp = timestamp,
                 width = width,
-                height = height
+                height = height,
+                sharedWith = emptyList()
             )
 
             val firestoreMap = mapOf(
@@ -147,7 +148,8 @@ class CloudDrawingRepository(
                 "imageUrl" to cloudData.imageUrl,
                 "timestamp" to timestamp,
                 "width" to width,
-                "height" to height
+                "height" to height,
+                "sharedWith" to emptyList<String>()
             )
 
             // 3. Store metadata in Firestore collection "user_drawings"
@@ -179,6 +181,7 @@ class CloudDrawingRepository(
                     .get()
                     .addOnSuccessListener { querySnapshot ->
                         val resultList = querySnapshot.documents.map { doc ->
+                            @Suppress("UNCHECKED_CAST")
                             CloudDrawingData(
                                 docId = doc.id,
                                 drawingId = (doc.getLong("drawingId") ?: 0L).toInt(),
@@ -187,10 +190,106 @@ class CloudDrawingRepository(
                                 imageUrl = doc.getString("imageUrl") ?: "",
                                 timestamp = doc.getLong("timestamp") ?: 0L,
                                 width = (doc.getDouble("width") ?: 1000.0).toFloat(),
+                                height = (doc.getDouble("height") ?: 1000.0).toFloat(),
+                                sharedWith = (doc.get("sharedWith") as? List<String>) ?: emptyList()
+                            )
+                        }
+                        if (continuation.isActive) continuation.resume(resultList)
+                    }
+                    .addOnFailureListener { exception ->
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(exception))
+                    }
+            }
+        }
+    }
+
+    /**
+     * Queries Firestore for all documents in "shared_drawings" addressed to [receiverEmail].
+     */
+    suspend fun fetchSharedDrawings(receiverEmail: String): Result<List<SharedDrawingData>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val firebaseFirestore = firestore ?: try { FirebaseFirestore.getInstance() } catch (_: Exception) { throw IllegalStateException("Firestore is not initialized.") }
+            suspendCancellableCoroutine { continuation ->
+                firebaseFirestore.collection("shared_drawings")
+                    .whereEqualTo("receiverEmail", receiverEmail)
+                    .get()
+                    .addOnSuccessListener { querySnapshot ->
+                        val resultList = querySnapshot.documents.map { doc ->
+                            SharedDrawingData(
+                                docId = doc.id,
+                                drawingId = (doc.getLong("drawingId") ?: 0L).toInt(),
+                                senderId = doc.getString("senderId") ?: "",
+                                receiverEmail = doc.getString("receiverEmail") ?: receiverEmail,
+                                title = doc.getString("title") ?: "Untitled Drawing",
+                                imageUrl = doc.getString("imageUrl") ?: "",
+                                timestamp = doc.getLong("timestamp") ?: 0L,
+                                width = (doc.getDouble("width") ?: 1000.0).toFloat(),
                                 height = (doc.getDouble("height") ?: 1000.0).toFloat()
                             )
                         }
                         if (continuation.isActive) continuation.resume(resultList)
+                    }
+                    .addOnFailureListener { exception ->
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(exception))
+                    }
+            }
+        }
+    }
+
+    /**
+     * Shares a drawing with another user by creating a document in "shared_drawings" collection.
+     */
+    suspend fun shareDrawing(senderId: String, drawingId: Int, receiverEmail: String, imageUrl: String,
+                             title: String, width: Float, height: Float): Result<Unit> = withContext(Dispatchers.IO)
+    {
+        runCatching {
+            val firebaseFirestore = firestore ?: try { FirebaseFirestore.getInstance() } catch (_: Exception) { throw IllegalStateException("Firestore is not initialized.") }
+            val docId = "${senderId}_${drawingId}_${receiverEmail.replace(".", "_")}"
+            val timestamp = System.currentTimeMillis()
+            
+            val firestoreMap = mapOf(
+                "senderId" to senderId,
+                "drawingId" to drawingId,
+                "receiverEmail" to receiverEmail,
+                "imageUrl" to imageUrl,
+                "title" to title,
+                "timestamp" to timestamp,
+                "width" to width,
+                "height" to height
+            )
+            
+            suspendCancellableCoroutine { continuation ->
+                firebaseFirestore.collection("shared_drawings")
+                    .document(docId)
+                    .set(firestoreMap)
+                    .addOnSuccessListener {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    .addOnFailureListener { exception ->
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(exception))
+                    }
+            }
+        }
+    }
+    
+    /**
+     * Unshares a drawing with another user by removing the document from "shared_drawings" collection.
+     */
+    suspend fun unshareDrawing(
+        senderId: String,
+        drawingId: Int,
+        receiverEmail: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val firebaseFirestore = firestore ?: try { FirebaseFirestore.getInstance() } catch (_: Exception) { throw IllegalStateException("Firestore is not initialized.") }
+            val docId = "${senderId}_${drawingId}_${receiverEmail.replace(".", "_")}"
+            
+            suspendCancellableCoroutine { continuation ->
+                firebaseFirestore.collection("shared_drawings")
+                    .document(docId)
+                    .delete()
+                    .addOnSuccessListener {
+                        if (continuation.isActive) continuation.resume(Unit)
                     }
                     .addOnFailureListener { exception ->
                         if (continuation.isActive) continuation.resumeWith(Result.failure(exception))

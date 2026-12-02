@@ -139,7 +139,9 @@ fun LibraryScreen(
                     isSynced = syncedDrawingIds.contains(drawing.key),
                     onOpen = { onOpenDrawing(drawing.key) },
                     onDelete = { myVM.deleteDrawing(drawing.key, context) },
-                    onShare = { myVM.shareDrawing(drawing.key, context) }
+                    onExport = { myVM.exportDrawing(drawing.key, context) },
+                    onShareByEmail = { email -> myVM.shareDrawingToEmail(drawing.key, email) },
+                    onUnshareByEmail = { email -> myVM.unshareDrawingFromEmail(drawing.key, email) }
                 )
             }
         }
@@ -163,9 +165,69 @@ private fun DrawingCard(
     isSynced: Boolean = false,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
-    onShare: () -> Unit
+    onExport: () -> Unit,
+    onShareByEmail: (String) -> Unit,
+    onUnshareByEmail: (String) -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var shareDialogOpen by remember { mutableStateOf(false) }
+    var unshareDialogOpen by remember { mutableStateOf(false) }
+
+    if (shareDialogOpen) {
+        var emailInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { shareDialogOpen = false },
+            title = { Text("Share Drawing") },
+            text = {
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it },
+                    label = { Text("Receiver Email") }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onShareByEmail(emailInput)
+                    shareDialogOpen = false
+                }) {
+                    Text("Share")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { shareDialogOpen = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (unshareDialogOpen) {
+        var emailInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { unshareDialogOpen = false },
+            title = { Text("Unshare Drawing") },
+            text = {
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it },
+                    label = { Text("Receiver Email") }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUnshareByEmail(emailInput)
+                    unshareDialogOpen = false
+                }) {
+                    Text("Unshare")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { unshareDialogOpen = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Column {
         // Card with the selectable thumbnail and menu option
@@ -213,17 +275,31 @@ private fun DrawingCard(
                         onDismissRequest = { menuOpen = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Delete") },
+                            text = { Text("Share by Email") },
                             onClick = {
                                 menuOpen = false
-                                onDelete()
+                                shareDialogOpen = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Unshare by Email") },
+                            onClick = {
+                                menuOpen = false
+                                unshareDialogOpen = true
                             }
                         )
                         DropdownMenuItem(
                             text = { Text("Export") },
                             onClick = {
                                 menuOpen = false
-                                onShare()
+                                onExport()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete") },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
                             }
                         )
                     }

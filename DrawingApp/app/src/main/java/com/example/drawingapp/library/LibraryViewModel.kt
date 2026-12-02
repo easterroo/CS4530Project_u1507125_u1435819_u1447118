@@ -310,6 +310,40 @@ class LibraryViewModel(
                     _syncErrorMessage.value = "Cloud sync error: $msg"
                 }
             }
+
+            // 3. Fetch shared drawings
+            val userEmail = authRepository.currentUserEmail
+            if (userEmail != null) {
+                val sharedResult = cloudDrawingRepository.fetchSharedDrawings(userEmail)
+                sharedResult.onSuccess { sharedDrawings ->
+                    val dir = File(context.filesDir, "drawings").apply { mkdirs() }
+                    sharedDrawings.forEach { sharedData ->
+                        val localId = sharedData.docId.toInt()
+                        val localFile = File(dir, "shared_drawing_${localId}_${sharedData.timestamp}.png")
+                        if (!localFile.exists() && sharedData.imageUrl.isNotBlank()) {
+                            cloudDrawingRepository.downloadImageToFile(sharedData.imageUrl, localFile)
+                        }
+                        if (localFile.exists()) {
+                            val existing = repository.getDrawing(localId)
+                            val title = if (sharedData.title.isNotBlank()) "${sharedData.title} (Shared)" else "Shared Drawing"
+                            if (existing == null) {
+                                repository.addDrawing(
+                                    DrawingData(
+                                        id = localId,
+                                        title = title,
+                                        width = sharedData.width,
+                                        height = sharedData.height,
+                                        filePath = localFile.absolutePath
+                                    )
+                                )
+                            } else {
+                                repository.updateTitle(title, localId)
+                                repository.updateFilePath(localFile.absolutePath, localId)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -331,7 +365,63 @@ class LibraryViewModel(
         }
     }
 
-    fun shareDrawing(id: Int, context: Context) {
+    fun shareDrawingToEmail(id: Int, receiverEmail: String) {
+        val userId = authRepository.currentUserId
+        if (userId == null) {
+            _syncErrorMessage.value = "Please sign in to share drawings."
+            return
+        }
+        viewModelScope.launch {
+            val drawing = repository.getDrawing(id) ?: return@launch
+            val file = File(drawing.filePath)
+            if (!file.exists()) return@launch
+
+            val uploadResult = cloudDrawingRepository.uploadDrawing(
+                userId = userId,
+                drawingId = id,
+                title = drawing.title,
+                width = drawing.width,
+                height = drawing.height,
+                imageFile = file
+            )
+            uploadResult.onSuccess { cloudData ->
+                val result = cloudDrawingRepository.shareDrawing(
+                    senderId = userId,
+                    drawingId = id,
+                    receiverEmail = receiverEmail,
+                    imageUrl = cloudData.imageUrl,
+                    title = drawing.title,
+                    width = drawing.width,
+                    height = drawing.height
+                )
+                result.onFailure { exception ->
+                    _syncErrorMessage.value = "Failed to share drawing: ${exception.localizedMessage}"
+                }
+            }.onFailure { exception ->
+                _syncErrorMessage.value = "Failed to upload drawing for sharing: ${exception.localizedMessage}"
+            }
+        }
+    }
+
+    fun unshareDrawingFromEmail(id: Int, receiverEmail: String) {
+        val userId = authRepository.currentUserId
+        if (userId == null) {
+            _syncErrorMessage.value = "Please sign in to unshare drawings."
+            return
+        }
+        viewModelScope.launch {
+            val result = cloudDrawingRepository.unshareDrawing(
+                senderId = userId,
+                drawingId = id,
+                receiverEmail = receiverEmail
+            )
+            result.onFailure { exception ->
+                _syncErrorMessage.value = "Failed to unshare drawing: ${exception.localizedMessage}"
+            }
+        }
+    }
+
+    fun exportDrawing(id: Int, context: Context) {
         viewModelScope.launch {
             val fetchedDrawing = repository.getDrawing(id) ?: return@launch
             val file = File(fetchedDrawing.filePath)
@@ -342,7 +432,7 @@ class LibraryViewModel(
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Share drawing"))
+            context.startActivity(Intent.createChooser(intent, "Export drawing"))
         }
     }
 
