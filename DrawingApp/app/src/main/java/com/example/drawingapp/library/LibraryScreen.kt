@@ -40,6 +40,7 @@ import com.example.drawingapp.auth.AuthViewModel
  * @param authViewModel ViewModel used for user authentication
  * @param onOpenDrawing Calls the correct navigation path when clicked
  * @param onNewDrawing Calls the correct navigation to new drawing
+ * @param onBackToSignIn Calls the correct navigation to go back to sign in page
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,7 +48,8 @@ fun LibraryScreen(
     myVM: LibraryViewModel = viewModel(),
     authViewModel: AuthViewModel = viewModel(factory = DrawingViewModelProvider.Factory),
     onOpenDrawing: (Int) -> Unit = {},
-    onNewDrawing: () -> Unit = {}
+    onNewDrawing: () -> Unit = {},
+    onBackToSignIn: () -> Unit = {}
 ) {
     val drawings by myVM.drawingsSnapshots.collectAsStateWithLifecycle()
     val syncedDrawingIds by myVM.syncedDrawingIds.collectAsStateWithLifecycle()
@@ -111,12 +113,8 @@ fun LibraryScreen(
                                 TextButton(onClick = { myVM.syncCloudDrawings(context) }) {
                                     Text("Cloud Sync")
                                 }
-                                TextButton(onClick = { authViewModel.signOut() }) {
+                                TextButton(onClick = onBackToSignIn) {
                                     Text("Sign Out")
-                                }
-                            } else {
-                                TextButton(onClick = { showAuthDialog = true }) {
-                                    Text("Sign In")
                                 }
                             }
                         }

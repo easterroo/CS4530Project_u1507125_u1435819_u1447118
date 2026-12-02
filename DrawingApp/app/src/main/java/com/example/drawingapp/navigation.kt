@@ -2,6 +2,7 @@ package com.example.drawingapp
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,6 +17,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.drawingapp.auth.AuthScreen
+import com.example.drawingapp.auth.AuthViewModel
 import com.example.drawingapp.data.DrawingData
 import com.example.drawingapp.canvas.CanvasViewModel
 import com.example.drawingapp.library.LibraryScreen
@@ -30,14 +33,32 @@ import com.example.drawingapp.objdetection.ObjectDetectionViewModel
 fun AppNavigation(
     navController: NavHostController = rememberNavController(),
     canvasViewModel : CanvasViewModel,
-    libraryViewModel : LibraryViewModel
+    libraryViewModel : LibraryViewModel,
+    authViewModel: AuthViewModel
 ) {
-    NavHost(navController = navController, startDestination = "library") {
+    NavHost(navController = navController, startDestination = "login") {
+        composable("login"){
+            AuthScreen(
+            authViewModel = authViewModel,
+                onAuthSuccess = {
+                    navController.navigate("library") {
+                        popUpTo("login") { inclusive = true }
+                    }
+                }
+            )
+        }
         composable("library") {
             LibraryScreen(
                 myVM = libraryViewModel,
+                authViewModel = authViewModel,
                 onOpenDrawing = { id -> navController.navigate("draw/$id") },
-                onNewDrawing = { navController.navigate("draw") }
+                onNewDrawing = { navController.navigate("draw") },
+                onBackToSignIn = {
+                    authViewModel.signOut()
+                    navController.navigate("login") {
+                        popUpTo(0)
+                    }
+                }
             )
         }
         composable("draw/{id}",
