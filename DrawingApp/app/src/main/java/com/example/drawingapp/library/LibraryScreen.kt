@@ -58,32 +58,10 @@ fun LibraryScreen(
     val context = LocalContext.current
     var showAuthDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(authState.userEmail) { myVM.refreshOwner() }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) myVM.importImage(uri, context) }
-
-    if (showAuthDialog) {
-        AuthDialog(
-            authViewModel = authViewModel,
-            onDismiss = { showAuthDialog = false },
-            onAuthSuccess = {
-                myVM.syncCloudDrawings(context)
-            }
-        )
-    }
-
-    if (syncErrorMessage != null) {
-        AlertDialog(
-            onDismissRequest = { myVM.clearSyncError() },
-            title = { Text("Cloud Sync") },
-            text = { Text(syncErrorMessage ?: "") },
-            confirmButton = {
-                Button(onClick = { myVM.clearSyncError() }) {
-                    Text("OK")
-                }
-            }
-        )
-    }
 
     Scaffold(
         topBar = {

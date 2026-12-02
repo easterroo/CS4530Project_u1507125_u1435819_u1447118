@@ -38,9 +38,11 @@ fun AppNavigation(
 ) {
     NavHost(navController = navController, startDestination = "login") {
         composable("login"){
+            val context = LocalContext.current
             AuthScreen(
-            authViewModel = authViewModel,
+                authViewModel = authViewModel,
                 onAuthSuccess = {
+                    libraryViewModel.syncCloudDrawings(context)
                     navController.navigate("library") {
                         popUpTo("login") { inclusive = true }
                     }

@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,9 +56,14 @@ class LibraryViewModel(
     private val _syncErrorMessage = MutableStateFlow<String?>(null)
     val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
 
+    private val _ownerId = MutableStateFlow("")
+    private val currentOwner get() = authRepository.currentUserId ?: ""
+
     init {
         viewModelScope.launch {
-            repository.allDrawings.collect { dataList ->
+            combine(repository.allDrawings, _ownerId) { list, owner ->
+                list.filter { it.ownerId == owner }
+            }.collect { dataList ->
                 val imagesMap = mutableMapOf<Int, ImageBitmap>()
                 val dataMap = mutableMapOf<Int, DrawingData>()
                 dataList.forEach { data ->
@@ -71,6 +77,10 @@ class LibraryViewModel(
                 _drawings.value = imagesMap
             }
         }
+    }
+
+    fun refreshOwner() {
+        _ownerId.value = currentOwner
     }
 
     fun clearSyncError() {
@@ -192,7 +202,8 @@ class LibraryViewModel(
                     title = if (data.title.isNotBlank()) data.title else "Untitled Drawing",
                     width = drawing.width,
                     height = drawing.height,
-                    filePath = finalUriString
+                    filePath = finalUriString,
+                    ownerId = currentOwner
                 )
                 savedId = repository.addDrawing(newDrawingData).toInt()
             }
@@ -237,11 +248,13 @@ class LibraryViewModel(
             return
         }
 
+        _ownerId.value = userId
+
         viewModelScope.launch(Dispatchers.IO) {
             _syncErrorMessage.value = null
 
             // 1. Upload local drawings to cloud if not already synced
-            val localDrawings = _drawingsData.value.values.toList()
+            val localDrawings = _drawingsData.value.values.filter { it.ownerId == userId }
             for (drawing in localDrawings) {
                 if (drawing.filePath.isNotBlank()) {
                     val file = File(drawing.filePath)
@@ -290,13 +303,14 @@ class LibraryViewModel(
                             repository.addDrawing(
                                 DrawingData(
                                     id = cloudData.drawingId,
+                                    ownerId = userId,
                                     title = cloudData.title,
                                     width = cloudData.width,
                                     height = cloudData.height,
                                     filePath = localFile.absolutePath
                                 )
                             )
-                        } else {
+                        } else if (existing.ownerId == userId){
                             repository.updateTitle(cloudData.title, cloudData.drawingId)
                             repository.updateFilePath(localFile.absolutePath, cloudData.drawingId)
                         }
@@ -312,7 +326,7 @@ class LibraryViewModel(
             }
 
             // 3. Fetch shared drawings
-            val userEmail = authRepository.currentUserEmail
+            /**val userEmail = authRepository.currentUserEmail
             if (userEmail != null) {
                 val sharedResult = cloudDrawingRepository.fetchSharedDrawings(userEmail)
                 sharedResult.onSuccess { sharedDrawings ->
@@ -343,7 +357,7 @@ class LibraryViewModel(
                         }
                     }
                 }
-            }
+            } **/
         }
     }
 
@@ -474,7 +488,8 @@ class LibraryViewModel(
                         title = "Imported Image",
                         width = w.toFloat(),
                         height = h.toFloat(),
-                        filePath = file.absolutePath
+                        filePath = file.absolutePath,
+                        ownerId = currentOwner
                     )
                 )
             } catch (e: Exception) {
