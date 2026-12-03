@@ -48,7 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.drawingapp.DrawingViewModelProvider
-import com.example.drawingapp.auth.AuthDialog
 import com.example.drawingapp.auth.AuthViewModel
 
 /**
@@ -215,7 +214,16 @@ fun LibraryScreen(
     }
 }
 
-
+/**
+ * Left-side collapsable menu with menu actions. This makes the main top
+ * bar less cluttered
+ *
+ * @param section The gallery type
+ * @param loggedIn True if logged in, false if not
+ * @param onSelectSection Updates gallery type when type changed
+ * @param onImportImage Imports image from gallery into user's local library
+ * @param onCloudSync Syncs user's drawing to cloud
+ */
 @Composable
 private fun LibrarySideMenu(
     section: LibrarySection,
@@ -275,6 +283,16 @@ private fun LibrarySideMenu(
     }
 }
 
+/**
+ * Holds the gallery items depending on section
+ *
+ * @param state Gallery state
+ * @param columns Number of columns to display (this depends on whether the side menu is opened or not)
+ * @param modifier Display modifier
+ * @onRetry Retry sync if error occurs
+ * @onImport Attempts importing image to library
+ * @onUnshare Unshares drawings if in selected state
+ */
 @Composable
 private fun GalleryContent(
     state: GalleryState,
@@ -308,6 +326,14 @@ private fun GalleryContent(
     }
 }
 
+/**
+ * One item in the gallery
+ * This changes depending on the gallery state
+ *
+ * @param item Item that is being displayed
+ * @param onImport If importing is a possibility, drawings can be imported to library
+ * @param onUnshare If unsharing is a possibility, drawings can be unshared
+ */
 @Composable
 private fun GalleryCard(item: GalleryItem, onImport: () -> Unit, onUnshare: (() -> Unit)?) {
     var confirmUnshare by remember { mutableStateOf(false) }

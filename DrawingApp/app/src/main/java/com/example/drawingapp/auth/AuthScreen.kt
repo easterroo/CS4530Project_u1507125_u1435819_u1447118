@@ -29,6 +29,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
+/**
+ * Login/signup screen shown when the app initially opens.
+ * The same form is used for logging in and account creation.
+ *
+ * @param authViewModel ViewModel that holds the auth state and performs signin/login
+ * @param onAuthSuccess Called once the user is logged in and used to navigate to library
+ */
 @Composable
 fun AuthScreen (
     authViewModel: AuthViewModel,
@@ -84,7 +91,7 @@ fun AuthScreen (
                 style = MaterialTheme.typography.bodySmall
             )
         }
-
+        // Loading visual
         if (uiState.isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier
@@ -92,7 +99,7 @@ fun AuthScreen (
                     .align(Alignment.CenterHorizontally)
             )
         }
-
+        // Switches from Sign In and Sign Up
         TextButton(
             onClick = { authViewModel.toggleSignUpMode() },
             modifier = Modifier.align(Alignment.End)
@@ -102,7 +109,7 @@ fun AuthScreen (
                 else "Don't have an account? Sign Up"
             )
         }
-
+        // Submits form
         Button(
             onClick = { authViewModel.authenticate(email, password) },
             enabled = !uiState.isLoading

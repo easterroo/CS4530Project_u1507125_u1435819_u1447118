@@ -81,10 +81,6 @@ class LibraryViewModel(
         }
     }
 
-    fun refreshOwner() {
-        _ownerId.value = currentOwner
-    }
-
     fun clearSyncError() {
         _syncErrorMessage.value = null
     }

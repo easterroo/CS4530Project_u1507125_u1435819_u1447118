@@ -11,9 +11,6 @@ import kotlin.coroutines.resume
 class AuthRepository(
     private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (e: Exception) { null }
 ) {
-    val currentUser: FirebaseUser?
-        get() = auth?.currentUser
-
     val currentUserEmail: String?
         get() = auth?.currentUser?.email
 
@@ -23,6 +20,13 @@ class AuthRepository(
     val isLoggedIn: Boolean
         get() = auth?.currentUser != null
 
+    /**
+     * Creates a new account with an email and password and signs the user in
+     *
+     * @param email The email address for the new account
+     * @param pass The password for the new account
+     * @return Success with the new FirebaseUser, or failure with reason
+     */
     suspend fun signUp(email: String, pass: String): Result<FirebaseUser> =
         suspendCancellableCoroutine { continuation ->
             val firebaseAuth = auth
@@ -44,6 +48,13 @@ class AuthRepository(
                 }
         }
 
+    /**
+     * Signs in an existing user with an email and password
+     *
+     * @param email The account's email address
+     * @param pass The account's password
+     * @return Success with the signed in FirebaseUser, or failure with reason
+     */
     suspend fun signIn(email: String, pass: String): Result<FirebaseUser> =
         suspendCancellableCoroutine { continuation ->
             val firebaseAuth = auth
@@ -65,6 +76,7 @@ class AuthRepository(
                 }
         }
 
+    /** Signs out the current user */
     fun signOut() {
         auth?.signOut()
     }

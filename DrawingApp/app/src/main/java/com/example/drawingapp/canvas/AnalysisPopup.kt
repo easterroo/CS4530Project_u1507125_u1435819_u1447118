@@ -1,6 +1,5 @@
 package com.example.drawingapp.canvas
 
-
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
