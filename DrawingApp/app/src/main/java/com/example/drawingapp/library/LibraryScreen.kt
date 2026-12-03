@@ -4,18 +4,30 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.material3.TopAppBarDefaults.topAppBarColors
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,10 +65,11 @@ fun LibraryScreen(
 ) {
     val drawings by myVM.drawingsSnapshots.collectAsStateWithLifecycle()
     val syncedDrawingIds by myVM.syncedDrawingIds.collectAsStateWithLifecycle()
-    val syncErrorMessage by myVM.syncErrorMessage.collectAsStateWithLifecycle()
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var showAuthDialog by remember { mutableStateOf(false) }
+
+    var menuOpen by rememberSaveable { mutableStateOf(false)}
+    var accountMenuOpen by remember { mutableStateOf(false)}
 
     LaunchedEffect(authState.userEmail) { myVM.refreshOwner() }
     val picker = rememberLauncherForActivityResult(
@@ -65,61 +78,136 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                colors = topAppBarColors(
-                    containerColor = Color.LightGray
-                ),
-                title = {
-                    Column {
-                        Text(
-                            if (authState.isLoggedIn && !authState.userEmail.isNullOrBlank()) {
-                                "My Drawings (${authState.userEmail})"
-                            } else {
-                                "My Drawings"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = onNewDrawing) { Text("New Drawing") }
-                            TextButton(onClick = {
-                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }) { Text("Import Image") }
-
-                            if (authState.isLoggedIn) {
-                                TextButton(onClick = { myVM.syncCloudDrawings(context) }) {
-                                    Text("Cloud Sync")
+            Column {
+                TopAppBar(
+                    colors = topAppBarColors(
+                        containerColor = Color.LightGray
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = { menuOpen = !menuOpen }) {
+                            Icon(Icons.Default.Menu, contentDescription = "Menu")
+                        }
+                    },
+                    title = { Text("My Drawings") },
+                    actions = {
+                        if (authState.isLoggedIn && !authState.userEmail.isNullOrBlank()) {
+                            Box {
+                                TextButton(onClick = { accountMenuOpen = true }) {
+                                    Text(
+                                        authState.userEmail ?: "",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 160.dp)
+                                    )
+                                    Icon(
+                                        Icons.Default.ArrowDropDown,
+                                        contentDescription = "Account menu"
+                                    )
                                 }
-                                TextButton(onClick = onBackToSignIn) {
-                                    Text("Sign Out")
+                                DropdownMenu(
+                                    expanded = accountMenuOpen,
+                                    onDismissRequest = { accountMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Sign Out") },
+                                        onClick = {
+                                            accountMenuOpen = false
+                                            onBackToSignIn()
+                                        }
+                                    )
                                 }
                             }
                         }
                     }
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.LightGray)
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onNewDrawing) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("New Drawing")
+                    }
                 }
-            )
+            }
         }
     ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.padding(padding)
-        ) {
-            items(drawings.entries.toList(), key = { entry -> entry.key }) { drawing ->
-                DrawingCard(
-                    thumbnail = drawing.value.copy(),
-                    title = myVM.getDrawing(drawing.key).title,
-                    isSynced = syncedDrawingIds.contains(drawing.key),
-                    onOpen = { onOpenDrawing(drawing.key) },
-                    onDelete = { myVM.deleteDrawing(drawing.key, context) },
-                    onExport = { myVM.exportDrawing(drawing.key, context) },
-                    onShareByEmail = { email -> myVM.shareDrawingToEmail(drawing.key, email) },
-                    onUnshareByEmail = { email -> myVM.unshareDrawingFromEmail(drawing.key, email) }
+        Row(Modifier.padding(padding).fillMaxSize()) {
+            AnimatedVisibility(
+                visible = menuOpen,
+                enter = expandHorizontally() + fadeIn(),
+                exit = shrinkHorizontally() + fadeOut()
+            ) {
+                LibrarySideMenu(
+                    showCloudSync = authState.isLoggedIn,
+                    onImportImage = {
+                        menuOpen = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onCloudSync = { menuOpen = false; myVM.syncCloudDrawings(context) }
                 )
             }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(if (menuOpen) 1 else 2),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(drawings.entries.toList(), key = { entry -> entry.key }) { drawing ->
+                    DrawingCard(
+                        thumbnail = drawing.value.copy(),
+                        title = myVM.getDrawing(drawing.key).title,
+                        isSynced = syncedDrawingIds.contains(drawing.key),
+                        onOpen = { onOpenDrawing(drawing.key) },
+                        onDelete = { myVM.deleteDrawing(drawing.key, context) },
+                        onExport = { myVM.exportDrawing(drawing.key, context) },
+                        onShareByEmail = { email -> myVM.shareDrawingToEmail(drawing.key, email) },
+                        onUnshareByEmail = { email ->
+                            myVM.unshareDrawingFromEmail(
+                                drawing.key,
+                                email
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun LibrarySideMenu(
+    showCloudSync: Boolean,
+    onImportImage: () -> Unit,
+    onCloudSync: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(200.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(8.dp)
+    ) {
+        NavigationDrawerItem(
+            label = { Text("Import Image") },
+            icon = { Icon(Icons.Default.Image, contentDescription = null) },
+            selected = false,
+            onClick = onImportImage
+        )
+        if (showCloudSync) {
+            NavigationDrawerItem(
+                label = { Text("Cloud Sync") },
+                icon = { Icon(Icons.Default.CloudSync, contentDescription = null) },
+                selected = false,
+                onClick = onCloudSync
+            )
         }
     }
 }
