@@ -1,6 +1,7 @@
 package com.example.drawingapp.cloud
 
 import android.net.Uri
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
@@ -231,6 +232,38 @@ class CloudDrawingRepository(
                     }
                     .addOnFailureListener { exception ->
                         if (continuation.isActive) continuation.resumeWith(Result.failure(exception))
+                    }
+            }
+        }
+    }
+
+    private fun toShared(doc: DocumentSnapshot) = SharedDrawingData(
+        docId = doc.id,
+        drawingId = (doc.getLong("drawingId") ?: 0L).toInt(),
+        senderId = doc.getString("senderId") ?: "",
+        receiverEmail = doc.getString("receiverEmail") ?: "",
+        title = doc.getString("title") ?: "Untitled Drawing",
+        imageUrl = doc.getString("imageUrl") ?: "",
+        timestamp = doc.getLong("timestamp") ?: 0L,
+        width = (doc.getDouble("width") ?: 1000.0).toFloat(),
+        height = (doc.getDouble("height") ?: 1000.0).toFloat()
+    )
+
+    /**
+     * Queries Firestore for all documents in "shared_drawings" that [senderId] has shared.
+     */
+    suspend fun fetchSharedByMe(senderId: String): Result<List<SharedDrawingData>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = firestore ?: FirebaseFirestore.getInstance()
+            suspendCancellableCoroutine { continuation ->
+                db.collection("shared_drawings")
+                    .whereEqualTo("senderId", senderId)
+                    .get()
+                    .addOnSuccessListener { snap ->
+                        if (continuation.isActive) continuation.resume(snap.documents.map { toShared(it) })
+                    }
+                    .addOnFailureListener { e ->
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(e))
                     }
             }
         }

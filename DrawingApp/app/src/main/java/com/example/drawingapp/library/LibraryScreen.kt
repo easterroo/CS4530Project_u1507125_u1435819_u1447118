@@ -1,6 +1,7 @@
 package com.example.drawingapp.library
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,10 +21,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.material3.TopAppBarDefaults.topAppBarColors
 import androidx.compose.runtime.*
@@ -41,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.example.drawingapp.DrawingViewModelProvider
 import com.example.drawingapp.auth.AuthDialog
 import com.example.drawingapp.auth.AuthViewModel
@@ -67,14 +73,28 @@ fun LibraryScreen(
     val syncedDrawingIds by myVM.syncedDrawingIds.collectAsStateWithLifecycle()
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val syncError by myVM.syncErrorMessage.collectAsStateWithLifecycle()
 
     var menuOpen by rememberSaveable { mutableStateOf(false)}
     var accountMenuOpen by remember { mutableStateOf(false)}
+    var section by rememberSaveable { mutableStateOf(LibrarySection.LOCAL) }
+    val gallery by myVM.gallery.collectAsStateWithLifecycle()
 
-    LaunchedEffect(authState.userEmail) { myVM.refreshOwner() }
+    LaunchedEffect(section, authState.userEmail) { myVM.loadGallery(section) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) myVM.importImage(uri, context) }
+
+    if (syncError != null) {
+        AlertDialog(
+            onDismissRequest = { myVM.clearSyncError() },
+            title = { Text("Cloud Sync") },
+            text = { Text(syncError ?: "") },
+            confirmButton = {
+                Button(onClick = { myVM.clearSyncError() }) { Text("OK") }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -88,7 +108,7 @@ fun LibraryScreen(
                             Icon(Icons.Default.Menu, contentDescription = "Menu")
                         }
                     },
-                    title = { Text("My Drawings") },
+                    title = { Text(section.title) },
                     actions = {
                         if (authState.isLoggedIn && !authState.userEmail.isNullOrBlank()) {
                             Box {
@@ -143,7 +163,9 @@ fun LibraryScreen(
                 exit = shrinkHorizontally() + fadeOut()
             ) {
                 LibrarySideMenu(
-                    showCloudSync = authState.isLoggedIn,
+                    section = section,
+                    loggedIn = authState.isLoggedIn,
+                    onSelectSection = { section = it; menuOpen = false },
                     onImportImage = {
                         menuOpen = false
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -152,30 +174,42 @@ fun LibraryScreen(
                 )
             }
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(if (menuOpen) 1 else 2),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(drawings.entries.toList(), key = { entry -> entry.key }) { drawing ->
-                    DrawingCard(
-                        thumbnail = drawing.value.copy(),
-                        title = myVM.getDrawing(drawing.key).title,
-                        isSynced = syncedDrawingIds.contains(drawing.key),
-                        onOpen = { onOpenDrawing(drawing.key) },
-                        onDelete = { myVM.deleteDrawing(drawing.key, context) },
-                        onExport = { myVM.exportDrawing(drawing.key, context) },
-                        onShareByEmail = { email -> myVM.shareDrawingToEmail(drawing.key, email) },
-                        onUnshareByEmail = { email ->
-                            myVM.unshareDrawingFromEmail(
-                                drawing.key,
-                                email
-                            )
-                        }
-                    )
+            if (section == LibrarySection.LOCAL) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(if (menuOpen) 1 else 2),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(drawings.entries.toList(), key = { entry -> entry.key }) { drawing ->
+                        DrawingCard(
+                            thumbnail = drawing.value.copy(),
+                            title = myVM.getDrawing(drawing.key).title,
+                            isSynced = syncedDrawingIds.contains(drawing.key),
+                            onOpen = { onOpenDrawing(drawing.key) },
+                            onDelete = { myVM.deleteDrawing(drawing.key, context) },
+                            onExport = { myVM.exportDrawing(drawing.key, context) },
+                            onShareByEmail = { email -> myVM.shareDrawingToEmail(drawing.key, email) },
+                        )
+                    }
                 }
+            } else {
+                GalleryContent(
+                    state = gallery,
+                    columns = if (menuOpen) 1 else 2,
+                    modifier = Modifier.weight(1f),
+                    onRetry = { myVM.loadGallery(section) },
+                    onImport = { item ->
+                        myVM.importFromCloud(item, context) {
+                            section = LibrarySection.LOCAL
+                            Toast.makeText(context, "Imported to My Drawings", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onUnshare = if (section == LibrarySection.SHARED_BY_ME) {
+                        { item -> myVM.unshareFromGallery(item) }
+                    } else null,
+                )
             }
         }
     }
@@ -184,7 +218,9 @@ fun LibraryScreen(
 
 @Composable
 private fun LibrarySideMenu(
-    showCloudSync: Boolean,
+    section: LibrarySection,
+    loggedIn: Boolean,
+    onSelectSection: (LibrarySection) -> Unit,
     onImportImage: () -> Unit,
     onCloudSync: () -> Unit
 ) {
@@ -196,18 +232,145 @@ private fun LibrarySideMenu(
             .padding(8.dp)
     ) {
         NavigationDrawerItem(
+            label = { Text("My Drawings") },
+            icon = { Icon(Icons.Default.Home, contentDescription = null) },
+            selected = section == LibrarySection.LOCAL,
+            onClick = { onSelectSection(LibrarySection.LOCAL) }
+        )
+        if (loggedIn) {
+            NavigationDrawerItem(
+                label = { Text("My Cloud") },
+                icon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                selected = section == LibrarySection.MY_CLOUD,
+                onClick = { onSelectSection(LibrarySection.MY_CLOUD) }
+            )
+            NavigationDrawerItem(
+                label = { Text("Shared by Me") },
+                icon = { Icon(Icons.Default.Share, contentDescription = null) },
+                selected = section == LibrarySection.SHARED_BY_ME,
+                onClick = { onSelectSection(LibrarySection.SHARED_BY_ME) }
+            )
+            NavigationDrawerItem(
+                label = { Text("Shared with Me") },
+                icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                selected = section == LibrarySection.SHARED_WITH_ME,
+                onClick = { onSelectSection(LibrarySection.SHARED_WITH_ME) }
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
+        NavigationDrawerItem(
             label = { Text("Import Image") },
             icon = { Icon(Icons.Default.Image, contentDescription = null) },
             selected = false,
             onClick = onImportImage
         )
-        if (showCloudSync) {
+        if (loggedIn) {
             NavigationDrawerItem(
                 label = { Text("Cloud Sync") },
                 icon = { Icon(Icons.Default.CloudSync, contentDescription = null) },
                 selected = false,
                 onClick = onCloudSync
             )
+        }
+    }
+}
+
+@Composable
+private fun GalleryContent(
+    state: GalleryState,
+    columns: Int,
+    modifier: Modifier,
+    onRetry: () -> Unit,
+    onImport: (GalleryItem) -> Unit,
+    onUnshare: ((GalleryItem) -> Unit)? = null
+) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when {
+            state.loading -> CircularProgressIndicator()
+            state.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(state.error, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry) { Text("Retry") }
+            }
+            state.items.isEmpty() -> Text("Nothing here yet.")
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(state.items, key = { it.key }) { item ->
+                    GalleryCard(item, onImport = { onImport(item) }, onUnshare = onUnshare?.let { f -> {f(item)} })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryCard(item: GalleryItem, onImport: () -> Unit, onUnshare: (() -> Unit)?) {
+    var confirmUnshare by remember { mutableStateOf(false) }
+
+    if (confirmUnshare && onUnshare != null) {
+        AlertDialog(
+            onDismissRequest = { confirmUnshare = false },
+            title = { Text("Unshare Drawing") },
+            text = { Text("Remove \"${item.title}\" from ${item.receiverEmail}'s view?") },
+            confirmButton = {
+                Button(onClick = { confirmUnshare = false; onUnshare() }) { Text("Unshare") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUnshare = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Column {
+        Card(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                AsyncImage(
+                    model = item.imageUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Inside,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (item.isShared) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                    ) {
+                        Text(
+                            "Shared",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            item.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (item.subtitle.isNotBlank()) {
+            Text(
+                item.subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Row {
+            TextButton(onClick = onImport) { Text("Import") }
+            if (onUnshare != null) {
+                TextButton(onClick = { confirmUnshare = true }) { Text("Unshare") }
+            }
         }
     }
 }
@@ -230,12 +393,10 @@ private fun DrawingCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onExport: () -> Unit,
-    onShareByEmail: (String) -> Unit,
-    onUnshareByEmail: (String) -> Unit
+    onShareByEmail: (String) -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var shareDialogOpen by remember { mutableStateOf(false) }
-    var unshareDialogOpen by remember { mutableStateOf(false) }
 
     if (shareDialogOpen) {
         var emailInput by remember { mutableStateOf("") }
@@ -259,34 +420,6 @@ private fun DrawingCard(
             },
             dismissButton = {
                 TextButton(onClick = { shareDialogOpen = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (unshareDialogOpen) {
-        var emailInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { unshareDialogOpen = false },
-            title = { Text("Unshare Drawing") },
-            text = {
-                OutlinedTextField(
-                    value = emailInput,
-                    onValueChange = { emailInput = it },
-                    label = { Text("Receiver Email") }
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onUnshareByEmail(emailInput)
-                    unshareDialogOpen = false
-                }) {
-                    Text("Unshare")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { unshareDialogOpen = false }) {
                     Text("Cancel")
                 }
             }
@@ -343,13 +476,6 @@ private fun DrawingCard(
                             onClick = {
                                 menuOpen = false
                                 shareDialogOpen = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Unshare by Email") },
-                            onClick = {
-                                menuOpen = false
-                                unshareDialogOpen = true
                             }
                         )
                         DropdownMenuItem(

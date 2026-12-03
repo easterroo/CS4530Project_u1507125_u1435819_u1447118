@@ -55,6 +55,8 @@ class LibraryViewModel(
 
     private val _syncErrorMessage = MutableStateFlow<String?>(null)
     val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
+    private val _gallery = MutableStateFlow(GalleryState())
+    val gallery: StateFlow<GalleryState> = _gallery.asStateFlow()
 
     private val _ownerId = MutableStateFlow("")
     private val currentOwner get() = authRepository.currentUserId ?: ""
@@ -324,40 +326,6 @@ class LibraryViewModel(
                     _syncErrorMessage.value = "Cloud sync error: $msg"
                 }
             }
-
-            // 3. Fetch shared drawings
-            /**val userEmail = authRepository.currentUserEmail
-            if (userEmail != null) {
-                val sharedResult = cloudDrawingRepository.fetchSharedDrawings(userEmail)
-                sharedResult.onSuccess { sharedDrawings ->
-                    val dir = File(context.filesDir, "drawings").apply { mkdirs() }
-                    sharedDrawings.forEach { sharedData ->
-                        val localId = sharedData.docId.toInt()
-                        val localFile = File(dir, "shared_drawing_${localId}_${sharedData.timestamp}.png")
-                        if (!localFile.exists() && sharedData.imageUrl.isNotBlank()) {
-                            cloudDrawingRepository.downloadImageToFile(sharedData.imageUrl, localFile)
-                        }
-                        if (localFile.exists()) {
-                            val existing = repository.getDrawing(localId)
-                            val title = if (sharedData.title.isNotBlank()) "${sharedData.title} (Shared)" else "Shared Drawing"
-                            if (existing == null) {
-                                repository.addDrawing(
-                                    DrawingData(
-                                        id = localId,
-                                        title = title,
-                                        width = sharedData.width,
-                                        height = sharedData.height,
-                                        filePath = localFile.absolutePath
-                                    )
-                                )
-                            } else {
-                                repository.updateTitle(title, localId)
-                                repository.updateFilePath(localFile.absolutePath, localId)
-                            }
-                        }
-                    }
-                }
-            } **/
         }
     }
 
@@ -386,10 +354,15 @@ class LibraryViewModel(
             return
         }
         viewModelScope.launch {
-            val drawing = repository.getDrawing(id) ?: return@launch
+            val drawing = repository.getDrawing(id) ?: run {
+                _syncErrorMessage.value = "Could not share: drawing not found."
+                return@launch
+            }
             val file = File(drawing.filePath)
-            if (!file.exists()) return@launch
-
+            if (!file.exists()) {
+                _syncErrorMessage.value = "Could not share: drawing file is missing. Try saving it first."
+                return@launch
+            }
             val uploadResult = cloudDrawingRepository.uploadDrawing(
                 userId = userId,
                 drawingId = id,
@@ -413,24 +386,6 @@ class LibraryViewModel(
                 }
             }.onFailure { exception ->
                 _syncErrorMessage.value = "Failed to upload drawing for sharing: ${exception.localizedMessage}"
-            }
-        }
-    }
-
-    fun unshareDrawingFromEmail(id: Int, receiverEmail: String) {
-        val userId = authRepository.currentUserId
-        if (userId == null) {
-            _syncErrorMessage.value = "Please sign in to unshare drawings."
-            return
-        }
-        viewModelScope.launch {
-            val result = cloudDrawingRepository.unshareDrawing(
-                senderId = userId,
-                drawingId = id,
-                receiverEmail = receiverEmail
-            )
-            result.onFailure { exception ->
-                _syncErrorMessage.value = "Failed to unshare drawing: ${exception.localizedMessage}"
             }
         }
     }
@@ -495,6 +450,95 @@ class LibraryViewModel(
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    fun loadGallery(section: LibrarySection) {
+        if (section == LibrarySection.LOCAL) return
+        val userId = authRepository.currentUserId
+        val email = authRepository.currentUserEmail?.trim()?.lowercase()
+        if (userId == null || email == null) {
+            _gallery.value = GalleryState(error = "Please sign in to view cloud images.")
+            return
+        }
+
+        viewModelScope.launch {
+            _gallery.value = GalleryState(loading = true)
+            val failure = { e: Throwable ->
+                GalleryState(error = e.localizedMessage ?: "Could not load images. Check your connection.")
+            }
+
+            _gallery.value = when (section) {
+                LibrarySection.MY_CLOUD -> {
+                    val sharedIds = cloudDrawingRepository.fetchSharedByMe(userId)
+                        .getOrNull().orEmpty().map { it.drawingId }.toSet()
+                    cloudDrawingRepository.fetchUserDrawings(userId).fold(
+                        onSuccess = { list ->
+                            GalleryState(items = list.sortedByDescending { it.timestamp }.map {
+                                GalleryItem(it.docId, it.title, "", it.imageUrl,
+                                    it.drawingId in sharedIds, it.width, it.height)
+                            })
+                        },
+                        onFailure = failure
+                    )
+                }
+                LibrarySection.SHARED_BY_ME -> cloudDrawingRepository.fetchSharedByMe(userId).fold(
+                    onSuccess = { list ->
+                        GalleryState(items = list.sortedByDescending { it.timestamp }.map {
+                            GalleryItem(it.docId, it.title, "To: ${it.receiverEmail}", it.imageUrl,
+                                true, it.width, it.height,
+                                drawingId = it.drawingId, receiverEmail = it.receiverEmail
+                            )
+                        })
+                    },
+                    onFailure = failure
+                )
+                LibrarySection.SHARED_WITH_ME -> cloudDrawingRepository.fetchSharedDrawings(email).fold(
+                    onSuccess = { list ->
+                        GalleryState(items = list.sortedByDescending { it.timestamp }.map {
+                            GalleryItem(it.docId, it.title, "Shared with you", it.imageUrl,
+                                true, it.width, it.height)
+                        })
+                    },
+                    onFailure = failure
+                )
+                LibrarySection.LOCAL -> GalleryState()
+            }
+        }
+    }
+
+    fun unshareFromGallery(item: GalleryItem) {
+        val userId = authRepository.currentUserId ?: return
+        viewModelScope.launch {
+            cloudDrawingRepository.unshareDrawing(userId, item.drawingId, item.receiverEmail)
+                .onSuccess { loadGallery(LibrarySection.SHARED_BY_ME) }   // refresh the list
+                .onFailure { _syncErrorMessage.value = "Failed to unshare drawing: ${it.localizedMessage}" }
+        }
+    }
+
+    fun importFromCloud(item: GalleryItem, context: Context, onDone: () -> Unit) {
+        val userId = authRepository.currentUserId ?: return
+        viewModelScope.launch {
+            val dir = File(context.filesDir, "drawings").apply { mkdirs() }
+            val file = File(dir, "drawing_${System.currentTimeMillis()}.png")
+            cloudDrawingRepository.downloadImageToFile(item.imageUrl, file)
+                .onSuccess {
+                    if (file.exists() && file.length() > 0) {
+                        repository.addDrawing(
+                            DrawingData(
+                                title = item.title,
+                                width = item.width,
+                                height = item.height,
+                                filePath = file.absolutePath,
+                                ownerId = userId
+                            )
+                        )
+                        onDone()
+                    } else {
+                        _syncErrorMessage.value = "Import failed: image could not be downloaded."
+                    }
+                }
+                .onFailure { _syncErrorMessage.value = "Import failed: ${it.localizedMessage}" }
         }
     }
 }
