@@ -17,7 +17,9 @@ class DrawingApplication : Application() {
             applicationContext,
             DrawingDatabase::class.java,
             "drawing_database"
-        ).build()
+        )
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
     }
 
     val drawingRepository by lazy { DrawingRepository(scope, db.drawingDao()) }
